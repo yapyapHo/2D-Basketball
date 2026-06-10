@@ -1,0 +1,74 @@
+# Small single-task HENU sparse-target setup.
+env:
+  numEnvs: 128
+  envSpacing: 2
+  episodeLength: 120
+  isFlagrun: False
+  enableDebugVis: False
+  playdataset: False
+  projtype: "None"
+  saveImages: ""
+  initVel: False
+
+  pdControl: True
+  powerScale: 1.0
+  controlFrequencyInv: 1
+  ballSize: 1.
+  ballRestitution: 0.81
+  ballDensity: 1000.
+
+  localRootObs: False
+  keyBodies: ["Head", "L_Knee", "R_Knee", "L_Elbow", "R_Elbow", "L_Ankle", "R_Ankle", "L_Wrist", "R_Wrist"]
+  keyBodiesWrist: ["Head", "L_Knee", "R_Knee", "L_Elbow", "R_Elbow", "L_Ankle", "R_Ankle"]
+  contactBodies: ["L_Toe", "R_Toe"]
+  terminationHeight: 0.25
+  enableEarlyTermination: True
+
+  henuDataRoot: "../RobotHW3/data/henu/processed_sparse_targets"
+  henuActionFilter: "d" # d, p, s, or all
+  henuMinBallFrames: 4
+  henuNominalRootHeight: 0.95
+  henuRewardWeights:
+    body: 0.35
+    ball: 0.18
+    proximity: 0.10
+    height: 0.18
+    upright: 0.14
+    footContact: 0.03
+    actionSmooth: 0.05
+  henuRewardScales:
+    body: 8.0
+    ball: 12.0
+    proximity: 6.0
+    height: 10.0
+    upright: 4.0
+    footContact: 120.0
+    actionSmooth: 2.0
+
+  asset:
+    assetRoot: "skillmimic/data/assets"
+    assetFileName: "mjcf/mocap_humanoid_boxhand.xml"
+
+  plane:
+    staticFriction: 1.0
+    dynamicFriction: 1.0
+    restitution: 0.8
+
+  enableTaskObs: False
+
+sim:
+  substeps: 2
+  physx:
+    num_threads: 4
+    solver_type: 1
+    num_position_iterations: 4
+    num_velocity_iterations: 0
+    contact_offset: 0.02
+    rest_offset: 0.0
+    bounce_threshold_velocity: 0.2
+    max_depenetration_velocity: 10.0
+    default_buffer_size_multiplier: 10.0
+
+  flex:
+    num_inner_iterations: 10
+    warm_start: 0.25

@@ -113,6 +113,7 @@ class ProjectionConfig:
     actor_height: float = 1.65
     root_height: float = 0.95
     depth_scale: float = 0.45
+    use_detector_depth: bool = False
     min_frames: int = 12
     include_predicted_ball: bool = False
 
@@ -165,7 +166,7 @@ def project_points(points: np.ndarray, cfg: ProjectionConfig) -> tuple[np.ndarra
 
     Output axes:
       sim x: image-horizontal body-relative axis
-      sim y: weak forward/depth axis from HENU relative z
+      sim y: optional weak forward/depth axis from HENU relative z
       sim z: vertical axis, image y flipped
     """
     scale = robust_subject_scale(points, cfg.actor_height)
@@ -174,7 +175,10 @@ def project_points(points: np.ndarray, cfg: ProjectionConfig) -> tuple[np.ndarra
 
     sim = np.zeros_like(local, dtype=np.float32)
     sim[..., 0] = local[..., 0] * scale
-    sim[..., 1] = -local[..., 2] * scale * cfg.depth_scale
+    if cfg.use_detector_depth:
+        sim[..., 1] = -local[..., 2] * scale * cfg.depth_scale
+    else:
+        sim[..., 1] = 0.0
     sim[..., 2] = -local[..., 1] * scale + cfg.root_height
 
     root = np.zeros((points.shape[0], 3), dtype=np.float32)
@@ -257,7 +261,10 @@ def project_ball(rows: list[dict[str, str]], points: np.ndarray, cfg: Projection
             continue
 
         ball[i, 0] = (bx - pelvis[i, 0]) * scale
-        ball[i, 1] = 0.0 if not np.isfinite(bz) else -(bz - pelvis[i, 2]) * scale * cfg.depth_scale
+        if cfg.use_detector_depth and np.isfinite(bz):
+            ball[i, 1] = -(bz - pelvis[i, 2]) * scale * cfg.depth_scale
+        else:
+            ball[i, 1] = 0.0
         ball[i, 2] = -(by - pelvis[i, 1]) * scale + cfg.root_height
         mask[i] = 1.0
     return ball, mask
@@ -318,6 +325,8 @@ def process_file(path: Path, input_root: Path, output_root: Path, cfg: Projectio
         ball_mask=ball_mask,
         action_label=np.array([action_from_path(path)], dtype=np.int64),
         body_names=np.array(SKILLMIMIC_BODY_NAMES),
+        projection_mode=np.array(["image_plane_xz"]),
+        projection_axes=np.array(["sim_x=image_x", "sim_z=image_y_flipped", "sim_y=ignored_depth"]),
         source=str(path),
         frame_idx=frame_idx,
         timestamp=timestamps,
@@ -341,6 +350,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--actor-height", type=float, default=1.65)
     parser.add_argument("--root-height", type=float, default=0.95)
     parser.add_argument("--depth-scale", type=float, default=0.45)
+    parser.add_argument("--use-detector-depth", action="store_true")
     parser.add_argument("--min-frames", type=int, default=12)
     parser.add_argument("--include-predicted-ball", action="store_true")
     parser.add_argument("--limit", type=int, default=None)
@@ -353,6 +363,7 @@ def main() -> int:
         actor_height=args.actor_height,
         root_height=args.root_height,
         depth_scale=args.depth_scale,
+        use_detector_depth=args.use_detector_depth,
         min_frames=args.min_frames,
         include_predicted_ball=args.include_predicted_ball,
     )

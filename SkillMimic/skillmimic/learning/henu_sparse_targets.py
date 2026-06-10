@@ -53,6 +53,7 @@ def masked_body_tracking_loss(
     target_body_pos: torch.Tensor,
     target_body_mask: torch.Tensor,
     body_weights: torch.Tensor | None = None,
+    planar_only: bool = True,
 ) -> torch.Tensor:
     """Mean squared body-position loss over tracked bodies only.
 
@@ -61,6 +62,9 @@ def masked_body_tracking_loss(
       target_body_pos: same shape
       target_body_mask: [B, 53] or [T, 53]
     """
+    if planar_only:
+        rigid_body_pos = rigid_body_pos[..., [0, 2]]
+        target_body_pos = target_body_pos[..., [0, 2]]
     diff_sq = (rigid_body_pos - target_body_pos).pow(2).sum(dim=-1)
     mask = target_body_mask
     if body_weights is not None:
@@ -73,7 +77,11 @@ def masked_ball_tracking_loss(
     ball_pos: torch.Tensor,
     target_ball_pos: torch.Tensor,
     target_ball_mask: torch.Tensor,
+    planar_only: bool = True,
 ) -> torch.Tensor:
+    if planar_only:
+        ball_pos = ball_pos[..., [0, 2]]
+        target_ball_pos = target_ball_pos[..., [0, 2]]
     diff_sq = (ball_pos - target_ball_pos).pow(2).sum(dim=-1)
     denom = target_ball_mask.sum().clamp_min(1.0)
     return (diff_sq * target_ball_mask).sum() / denom
@@ -85,14 +93,21 @@ def hand_ball_proximity_loss(
     target_ball_mask: torch.Tensor,
     left_wrist_id: int = 18,
     right_wrist_id: int = 37,
+    planar_only: bool = True,
 ) -> torch.Tensor:
     """Encourage either wrist to be close to the tracked ball.
 
     This is useful before finger-level contact is reliable. It should be a weak
     auxiliary term, not the only interaction objective.
     """
-    l_dist = (rigid_body_pos[:, left_wrist_id, :] - target_ball_pos).pow(2).sum(dim=-1)
-    r_dist = (rigid_body_pos[:, right_wrist_id, :] - target_ball_pos).pow(2).sum(dim=-1)
+    left_wrist = rigid_body_pos[:, left_wrist_id, :]
+    right_wrist = rigid_body_pos[:, right_wrist_id, :]
+    if planar_only:
+        left_wrist = left_wrist[..., [0, 2]]
+        right_wrist = right_wrist[..., [0, 2]]
+        target_ball_pos = target_ball_pos[..., [0, 2]]
+    l_dist = (left_wrist - target_ball_pos).pow(2).sum(dim=-1)
+    r_dist = (right_wrist - target_ball_pos).pow(2).sum(dim=-1)
     best = torch.minimum(l_dist, r_dist)
     denom = target_ball_mask.sum().clamp_min(1.0)
     return (best * target_ball_mask).sum() / denom
@@ -112,10 +127,11 @@ def henu_sparse_reward(
     w_body: float = 0.55,
     w_ball: float = 0.30,
     w_proximity: float = 0.15,
+    planar_only: bool = True,
 ) -> torch.Tensor:
-    body_loss = masked_body_tracking_loss(rigid_body_pos, target.body_pos, target.body_mask)
-    ball_loss = masked_ball_tracking_loss(ball_pos, target.ball_pos, target.ball_mask)
-    prox_loss = hand_ball_proximity_loss(rigid_body_pos, target.ball_pos, target.ball_mask)
+    body_loss = masked_body_tracking_loss(rigid_body_pos, target.body_pos, target.body_mask, planar_only=planar_only)
+    ball_loss = masked_ball_tracking_loss(ball_pos, target.ball_pos, target.ball_mask, planar_only=planar_only)
+    prox_loss = hand_ball_proximity_loss(rigid_body_pos, target.ball_pos, target.ball_mask, planar_only=planar_only)
 
     return (
         w_body * exp_reward(body_loss, body_scale)

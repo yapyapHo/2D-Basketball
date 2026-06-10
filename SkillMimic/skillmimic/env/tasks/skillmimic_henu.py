@@ -24,6 +24,7 @@ class SkillMimicHenuBallPlay(HumanoidWholeBodyWithObject):
         self.henu_reward_weights = cfg["env"]["henuRewardWeights"]
         self.henu_reward_scales = cfg["env"]["henuRewardScales"]
         self.henu_min_ball_mask = cfg["env"].get("henuMinBallFrames", 1)
+        self.henu_nominal_root_height = cfg["env"].get("henuNominalRootHeight", 0.95)
         self._prev_actions = None
 
         super().__init__(
@@ -165,25 +166,35 @@ class SkillMimicHenuBallPlay(HumanoidWholeBodyWithObject):
             self._henu_target_body_mask,
             self._henu_target_ball_pos,
             self._henu_target_ball_mask,
+            self._rigid_body_vel,
+            self._contact_forces,
             actions,
             self._prev_actions if self._prev_actions is not None else torch.zeros_like(actions),
             self.henu_reward_weights["body"],
             self.henu_reward_weights["ball"],
             self.henu_reward_weights["proximity"],
+            self.henu_reward_weights["height"],
             self.henu_reward_weights["upright"],
+            self.henu_reward_weights["footContact"],
             self.henu_reward_weights["actionSmooth"],
             self.henu_reward_scales["body"],
             self.henu_reward_scales["ball"],
             self.henu_reward_scales["proximity"],
+            self.henu_reward_scales["height"],
+            self.henu_reward_scales["upright"],
+            self.henu_reward_scales["footContact"],
             self.henu_reward_scales["actionSmooth"],
+            self.henu_nominal_root_height,
         )
         self.rew_buf[:] = reward
         self._prev_actions = actions.clone()
         self.extras["henu_body_reward"] = components[:, 0]
         self.extras["henu_ball_reward"] = components[:, 1]
         self.extras["henu_proximity_reward"] = components[:, 2]
-        self.extras["henu_upright_reward"] = components[:, 3]
-        self.extras["henu_action_smooth_reward"] = components[:, 4]
+        self.extras["henu_height_reward"] = components[:, 3]
+        self.extras["henu_upright_reward"] = components[:, 4]
+        self.extras["henu_foot_contact_reward"] = components[:, 5]
+        self.extras["henu_action_smooth_reward"] = components[:, 6]
         return
 
     def _compute_reset(self):
@@ -206,34 +217,51 @@ def compute_henu_sparse_reward(
     target_body_mask,
     target_ball_pos,
     target_ball_mask,
+    rigid_body_vel,
+    contact_forces,
     actions,
     prev_actions,
     w_body: float,
     w_ball: float,
     w_proximity: float,
+    w_height: float,
     w_upright: float,
+    w_foot_contact: float,
     w_action_smooth: float,
     body_scale: float,
     ball_scale: float,
     proximity_scale: float,
+    height_scale: float,
+    upright_scale: float,
+    foot_contact_scale: float,
     action_smooth_scale: float,
+    nominal_root_height: float,
 ):
-    body_diff = torch.sum((rigid_body_pos - target_body_pos) * (rigid_body_pos - target_body_pos), dim=-1)
+    # HENU's detector depth is noisy, so imitation is deliberately planar:
+    # compare sim x/z only and let 3D physics rewards keep the actor standing.
+    sim_body_2d = rigid_body_pos[:, :, 0:3:2]
+    target_body_2d = target_body_pos[:, :, 0:3:2]
+    body_delta_2d = sim_body_2d - target_body_2d
+    body_diff = torch.sum(body_delta_2d * body_delta_2d, dim=-1)
     body_denom = torch.clamp(torch.sum(target_body_mask, dim=-1), min=1.0)
     body_loss = torch.sum(body_diff * target_body_mask, dim=-1) / body_denom
     body_reward = torch.exp(-body_scale * body_loss)
 
-    ball_diff = torch.sum((ball_pos - target_ball_pos) * (ball_pos - target_ball_pos), dim=-1)
+    ball_delta_2d = ball_pos[:, 0:3:2] - target_ball_pos[:, 0:3:2]
+    ball_diff = torch.sum(ball_delta_2d * ball_delta_2d, dim=-1)
     ball_reward = torch.where(
         target_ball_mask > 0.0,
         torch.exp(-ball_scale * ball_diff),
         torch.ones_like(ball_diff),
     )
 
-    left_wrist = rigid_body_pos[:, 18, :]
-    right_wrist = rigid_body_pos[:, 37, :]
-    l_dist = torch.sum((left_wrist - target_ball_pos) * (left_wrist - target_ball_pos), dim=-1)
-    r_dist = torch.sum((right_wrist - target_ball_pos) * (right_wrist - target_ball_pos), dim=-1)
+    left_wrist = rigid_body_pos[:, 18, 0:3:2]
+    right_wrist = rigid_body_pos[:, 37, 0:3:2]
+    target_ball_2d = target_ball_pos[:, 0:3:2]
+    l_delta = left_wrist - target_ball_2d
+    r_delta = right_wrist - target_ball_2d
+    l_dist = torch.sum(l_delta * l_delta, dim=-1)
+    r_dist = torch.sum(r_delta * r_delta, dim=-1)
     hand_ball_dist = torch.minimum(l_dist, r_dist)
     proximity_reward = torch.where(
         target_ball_mask > 0.0,
@@ -242,7 +270,27 @@ def compute_henu_sparse_reward(
     )
 
     root_height = rigid_body_pos[:, 0, 2]
-    upright_reward = torch.clamp((root_height - 0.35) / 0.65, min=0.0, max=1.0)
+    height_loss = (root_height - nominal_root_height) * (root_height - nominal_root_height)
+    height_reward = torch.exp(-height_scale * height_loss)
+
+    pelvis = rigid_body_pos[:, 0, :]
+    chest = rigid_body_pos[:, 12, :]
+    head = rigid_body_pos[:, 14, :]
+    chest_vec = chest - pelvis
+    head_vec = head - pelvis
+    chest_horiz = chest_vec[:, 0] * chest_vec[:, 0] + chest_vec[:, 1] * chest_vec[:, 1]
+    head_horiz = head_vec[:, 0] * head_vec[:, 0] + head_vec[:, 1] * head_vec[:, 1]
+    chest_too_low = torch.clamp(0.30 - chest_vec[:, 2], min=0.0)
+    head_too_low = torch.clamp(0.45 - head_vec[:, 2], min=0.0)
+    upright_loss = chest_horiz + 0.5 * head_horiz + chest_too_low * chest_too_low + head_too_low * head_too_low
+    upright_reward = torch.exp(-upright_scale * upright_loss)
+
+    left_toe_force = torch.abs(contact_forces[:, 4, 2])
+    right_toe_force = torch.abs(contact_forces[:, 8, 2])
+    contact_strength = torch.maximum(left_toe_force, right_toe_force)
+    contact_reward = torch.clamp(contact_strength / foot_contact_scale, min=0.0, max=1.0)
+    foot_speed = torch.minimum(torch.norm(rigid_body_vel[:, 4, :], dim=-1), torch.norm(rigid_body_vel[:, 8, :], dim=-1))
+    foot_stability_reward = contact_reward * torch.exp(-0.25 * foot_speed)
 
     action_diff = torch.mean((actions - prev_actions) * (actions - prev_actions), dim=-1)
     action_smooth_reward = torch.exp(-action_smooth_scale * action_diff)
@@ -251,11 +299,21 @@ def compute_henu_sparse_reward(
         w_body * body_reward
         + w_ball * ball_reward
         + w_proximity * proximity_reward
+        + w_height * height_reward
         + w_upright * upright_reward
+        + w_foot_contact * foot_stability_reward
         + w_action_smooth * action_smooth_reward
     )
     components = torch.stack(
-        (body_reward, ball_reward, proximity_reward, upright_reward, action_smooth_reward),
+        (
+            body_reward,
+            ball_reward,
+            proximity_reward,
+            height_reward,
+            upright_reward,
+            foot_stability_reward,
+            action_smooth_reward,
+        ),
         dim=-1,
     )
     return reward, components
