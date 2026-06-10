@@ -1,0 +1,65 @@
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+env/
+
+# Local credentials and machine-specific settings
+.env
+.env.*
+*.token
+*.key
+
+# Third-party source is cloned by users during setup.
+third_party/
+
+# Logs and Slurm output
+logs/
+*.out
+*.err
+slurm-*.out
+
+# Generated outputs and local media samples are reproducible.
+outputs/
+docs/assets/
+
+# Ignore dataset files by default. CSV files and Markdown notes remain trackable.
+data/**/*
+!data/**/
+!data/**/*.csv
+!data/**/*.md
+
+# Common heavy/non-CSV dataset extensions, kept explicit for readability.
+data/**/*.mp4
+data/**/*.mov
+data/**/*.avi
+data/**/*.mkv
+data/**/*.webm
+data/**/*.jpg
+data/**/*.jpeg
+data/**/*.png
+data/**/*.pkl
+data/**/*.pickle
+data/**/*.xlsx
+data/**/*.xls
+data/**/*.rar
+data/**/*.zip
+data/**/*.tar
+data/**/*.tar.gz
+data/**/*.tgz
+data/**/*.7z
+
+# Hugging Face / cache artifacts
+.cache/
+hf_cache/

@@ -1,0 +1,28 @@
+.DS_Store
+**/.DS_Store
+
+.venv/
+__pycache__/
+*.py[cod]
+
+# Generated HENU artifacts and raw local datasets.
+RobotHW3/data/
+RobotHW3/docs/assets/
+RobotHW3/**/*.mp4
+RobotHW3/**/*.avi
+RobotHW3/**/*.mov
+
+# SkillMimic generated/runtime outputs.
+SkillMimic/output/
+SkillMimic/logs/
+SkillMimic/runs/
+SkillMimic/.vscode/
+SkillMimic/blender_for_SkillMimic/
+SkillMimic/skillmimic/data/images/
+SkillMimic/skillmimic/data/videos/
+
+# Large model/checkpoint artifacts. Use releases or Git LFS if needed.
+*.pth
+*.pt
+*.ckpt
+*.npz

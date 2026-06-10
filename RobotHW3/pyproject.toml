@@ -1,0 +1,16 @@
+[project]
+name = "dribble-hoi"
+version = "0.1.0"
+description = "Utilities for preparing basketball human-object interaction datasets."
+requires-python = ">=3.12"
+dependencies = [
+  "huggingface_hub",
+  "hf_xet",
+  "numpy",
+  "opencv-python",
+  "pandas",
+  "tqdm",
+]
+
+[tool.setuptools.packages.find]
+include = ["dribble_hoi*"]
